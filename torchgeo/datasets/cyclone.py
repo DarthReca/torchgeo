@@ -5,14 +5,11 @@
 
 import os
 from collections.abc import Callable
-from functools import lru_cache
-from typing import Literal
+from typing import Literal, cast
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import torch
-from matplotlib.figure import Figure
 from PIL import Image
 from torch import Tensor
 
@@ -102,7 +99,7 @@ class TropicalCyclone(NonGeoDataset):
             'label': torch.tensor(self.labels.iat[index, 1]),
         }
 
-        image_id = self.labels.iat[index, 0]
+        image_id = cast(str, self.labels.iat[index, 0])
         sample['image'] = self._load_image(image_id)
 
         if self.transforms is not None:
@@ -118,7 +115,6 @@ class TropicalCyclone(NonGeoDataset):
         """
         return len(self.labels)
 
-    @lru_cache
     def _load_image(self, image_id: str) -> Tensor:
         """Load a single image.
 
@@ -163,40 +159,3 @@ class TropicalCyclone(NonGeoDataset):
         files = [f'{self.filename}_features.csv', f'{self.filename}_labels.csv']
         for file in files:
             azcopy('copy', f'{self.url}/{file}', self.root)
-
-    def plot(
-        self, sample: Sample, show_titles: bool = True, suptitle: str | None = None
-    ) -> Figure:
-        """Plot a sample from the dataset.
-
-        Args:
-            sample: a sample return by :meth:`__getitem__`
-            show_titles: flag indicating whether to show titles above each panel
-            suptitle: optional suptitle to use for figure
-
-        Returns:
-            a matplotlib Figure with the rendered sample
-
-        .. versionadded:: 0.2
-        """
-        image, label = sample['image'], sample['label']
-
-        showing_predictions = 'prediction' in sample
-        if showing_predictions:
-            prediction = sample['prediction'].item()
-
-        fig, ax = plt.subplots(1, 1, figsize=(10, 10))
-
-        ax.imshow(image.permute(1, 2, 0))
-        ax.axis('off')
-
-        if show_titles:
-            title = f'Label: {label}'
-            if showing_predictions:
-                title += f'\nPrediction: {prediction}'
-            ax.set_title(title)
-
-        if suptitle is not None:
-            plt.suptitle(suptitle)
-
-        return fig

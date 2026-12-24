@@ -80,7 +80,7 @@ class TestOpenStreetMap:
             download=True,
         )
         assert dataset.bbox == common_test_params['bbox']
-        assert dataset.classes == common_test_params['classes']
+        assert dataset.feature_classes == common_test_params['classes']
 
     def test_custom_query(self, mock_download_and_integrity: None) -> None:
         root = os.path.join('tests', 'data', 'openstreetmap')
@@ -94,7 +94,7 @@ class TestOpenStreetMap:
             }
         ]
         dataset = OpenStreetMap(bbox=bbox, paths=root, classes=classes)
-        assert dataset.classes == classes
+        assert dataset.feature_classes == classes
 
     def test_build_overpass_query(self, mock_download_and_integrity: None) -> None:
         root = os.path.join('tests', 'data', 'openstreetmap')
@@ -210,7 +210,7 @@ class TestOpenStreetMap:
             OpenStreetMap
         )  # Create instance without __init__
         dataset.bbox = bbox
-        dataset.classes: list[OSMClassConfig] = [
+        dataset.feature_classes = [
             {'name': 'nonexistent', 'selector': [{'nonexistent': '*'}]}
         ]
         dataset.root = pathlib.Path(root)
@@ -244,7 +244,7 @@ class TestOpenStreetMap:
         # Create a temporary instance to test the query generation
         dataset = OpenStreetMap.__new__(OpenStreetMap)
         dataset.bbox = common_test_params['bbox']
-        dataset.classes = classes
+        dataset.feature_classes = classes
 
         query = dataset._build_overpass_query()
 
@@ -509,7 +509,7 @@ class TestOpenStreetMap:
         # Direct call to _download_data
         dataset = OpenStreetMap.__new__(OpenStreetMap)
         dataset.bbox = (2.3520, 48.8565, 2.3525, 48.8570)
-        dataset.classes: list[OSMClassConfig] = [
+        dataset.feature_classes = [
             {'name': 'building', 'selector': [{'building': '*'}]}
         ]
         dataset.root = tmp_path
@@ -538,7 +538,7 @@ class TestOpenStreetMap:
 
         # Make all requests fail
         def mock_post_fail(*_: Any, **__: Any) -> NoReturn:
-            raise Exception('Connection failed')
+            raise RuntimeError('Connection failed')
 
         monkeypatch.setattr(
             'torchgeo.datasets.openstreetmap.requests.post', mock_post_fail
@@ -567,7 +567,7 @@ class TestOpenStreetMap:
         """Test that dataset can be instantiated when data already exists."""
         OpenStreetMap(
             bbox=dataset.bbox,
-            classes=dataset.classes,
+            classes=dataset.feature_classes,
             paths=dataset.root,
             download=True,
         )
@@ -580,9 +580,9 @@ class TestOpenStreetMap:
             # Valid case - should not raise
             ([{'name': 'building', 'selector': [{'building': '*'}]}], None, None),
             # Invalid cases
-            ([], ValueError, 'classes must be a non-empty list'),
-            ('invalid', ValueError, 'classes must be a non-empty list'),
-            (['invalid'], ValueError, 'Class 0 must be a dictionary'),
+            ([], TypeError, 'classes must be a non-empty list'),
+            ('invalid', TypeError, 'classes must be a non-empty list'),
+            (['invalid'], TypeError, 'Class 0 must be a dictionary'),
             (
                 [{'name': 'test'}],
                 ValueError,
@@ -590,12 +590,12 @@ class TestOpenStreetMap:
             ),
             (
                 [{'name': 'test', 'selector': 'invalid'}],
-                ValueError,
+                TypeError,
                 'Class 0 selector must be a list',
             ),
             (
                 [{'name': 'test', 'selector': ['invalid']}],
-                ValueError,
+                TypeError,
                 'Class 0 selector 0 must be a dictionary',
             ),
         ],
@@ -616,7 +616,7 @@ class TestOpenStreetMap:
                 classes=classes,
                 download=False,
             )
-            assert dataset.classes == classes
+            assert dataset.feature_classes == classes
         else:
             # Invalid case - should raise the expected error
             with pytest.raises(expected_error, match=error_pattern):
@@ -798,7 +798,9 @@ class TestOpenStreetMap:
 
         # Subsequent queries should not trigger warning
         with warnings.catch_warnings():
-            warnings.simplefilter('error')  # Turn warnings into errors
+            warnings.filterwarnings(
+                'error', message='Class .* has no geometries', category=UserWarning
+            )
             dataset[dataset.bounds]  # Should not raise (no warning)
 
     def test_len(self, dataset: OpenStreetMap) -> None:

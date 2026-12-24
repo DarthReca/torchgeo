@@ -116,12 +116,13 @@ class OpenStreetMap(VectorDataset):
 
         Raises:
             DatasetNotFoundError: if dataset is not found and download is False
+            TypeError: if invalid class configuration
             ValueError: if invalid class configuration
         """
         self._validate_classes(classes)
 
         self.bbox = bbox
-        self.classes = classes
+        self.feature_classes = classes
         self.root = pathlib.Path(paths)
         self.root.mkdir(parents=True, exist_ok=True)
 
@@ -152,21 +153,22 @@ class OpenStreetMap(VectorDataset):
                 with 'name' (str) and 'selector' (list[dict[str, str | list[str]]]) keys.
 
         Raises:
+            TypeError: if classes configuration is invalid
             ValueError: if classes configuration is invalid
         """
         if not isinstance(classes, list) or not classes:
-            raise ValueError('classes must be a non-empty list')
+            raise TypeError('classes must be a non-empty list')
 
         for i, class_def in enumerate(classes):
             if not isinstance(class_def, dict):
-                raise ValueError(f'Class {i} must be a dictionary')
+                raise TypeError(f'Class {i} must be a dictionary')
             if 'name' not in class_def or 'selector' not in class_def:
                 raise ValueError(f'Class {i} must have "name" and "selector" keys')
             if not isinstance(class_def['selector'], list):
-                raise ValueError(f'Class {i} selector must be a list')
+                raise TypeError(f'Class {i} selector must be a list')
             for j, selector in enumerate(class_def['selector']):
                 if not isinstance(selector, dict):
-                    raise ValueError(f'Class {i} selector {j} must be a dictionary')
+                    raise TypeError(f'Class {i} selector {j} must be a dictionary')
 
     def _get_data_filename(self) -> pathlib.Path:
         """Get the filename for the cached data file.
@@ -174,7 +176,7 @@ class OpenStreetMap(VectorDataset):
         Returns:
             Path to the cached GeoJSON file based on bbox and classes hash
         """
-        cache_key = {'bbox': self.bbox, 'classes': self.classes}
+        cache_key = {'bbox': self.bbox, 'classes': self.feature_classes}
         cache_str = json.dumps(cache_key, sort_keys=True)
         cache_hash = hashlib.md5(cache_str.encode()).hexdigest()[:16]
         return self.root / f'osm_features_{cache_hash}.geojson'
@@ -201,7 +203,7 @@ class OpenStreetMap(VectorDataset):
         overpass_bbox = f'{ymin},{xmin},{ymax},{xmax}'
 
         queries = []
-        for class_def in self.classes:
+        for class_def in self.feature_classes:
             for selector in class_def['selector']:
                 for tag, values in selector.items():
                     if values == '*':
@@ -269,7 +271,7 @@ class OpenStreetMap(VectorDataset):
 
             except ValueError:
                 raise
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001
                 last_exception = e
                 continue
 
@@ -329,28 +331,25 @@ class OpenStreetMap(VectorDataset):
                 if lat is not None and lon is not None:
                     return shapely.Point(lon, lat)
 
-            elif element_type in ('way', 'relation'):
-                if 'geometry' in element:
-                    coords = [
-                        (node['lon'], node['lat']) for node in element['geometry']
-                    ]
-                    if len(coords) >= 2:
-                        tags = element.get('tags', {})
-                        is_area = tags.get('area') == 'yes' or (
-                            len(coords) >= 4 and coords[0] == coords[-1]
-                        )
-                        return (
-                            shapely.Polygon(coords)
-                            if is_area
-                            else shapely.LineString(coords)
-                        )
+            elif element_type in ('way', 'relation') and 'geometry' in element:
+                coords = [(node['lon'], node['lat']) for node in element['geometry']]
+                if len(coords) >= 2:
+                    tags = element.get('tags', {})
+                    is_area = tags.get('area') == 'yes' or (
+                        len(coords) >= 4 and coords[0] == coords[-1]
+                    )
+                    return (
+                        shapely.Polygon(coords)
+                        if is_area
+                        else shapely.LineString(coords)
+                    )
 
         return None
 
     def _get_class_label(self, feature: dict[str, Any]) -> int:
         """Get label based on class priority (first match wins).
 
-        Classes are checked in the order they appear in self.classes list.
+        Classes are checked in the order they appear in self.feature_classes list.
         The first class whose selector matches the feature determines the label.
         This means if a feature has tags matching multiple classes, only the
         first matching class's label is assigned.
@@ -363,7 +362,7 @@ class OpenStreetMap(VectorDataset):
         """
         props = feature.get('properties', {})
 
-        for class_idx, class_def in enumerate(self.classes):
+        for class_idx, class_def in enumerate(self.feature_classes):
             for selector in class_def['selector']:
                 if self._feature_matches_selector(props, selector):
                     return class_idx + 1
@@ -416,14 +415,14 @@ class OpenStreetMap(VectorDataset):
 
         The GeoDataFrame is loaded temporarily for checking, then discarded.
         """
-        if self.classes:
+        if self.feature_classes:
             data_file = self._get_data_filename()
             gdf = gpd.read_file(data_file)
 
             if len(gdf) > 0:
                 label_counts = gdf['label'].value_counts()
 
-                for i, class_def in enumerate(self.classes):
+                for i, class_def in enumerate(self.feature_classes):
                     class_label = i + 1
                     if label_counts.get(class_label, 0) == 0:
                         warnings.warn(
@@ -482,8 +481,8 @@ class OpenStreetMap(VectorDataset):
             if label == 0:
                 continue
             class_idx = int(label - 1)
-            if class_idx < len(self.classes):
-                class_name = self.classes[class_idx]['name']
+            if class_idx < len(self.feature_classes):
+                class_name = self.feature_classes[class_idx]['name']
                 color = colors[int(label) % len(colors)]
                 legend_handles.append(
                     mpatches.Patch(color=color, label=class_name.title())

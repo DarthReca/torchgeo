@@ -6,12 +6,9 @@
 import glob
 import os
 from collections.abc import Callable
-from typing import cast
 
-import matplotlib.pyplot as plt
 import numpy as np
 import torch
-from matplotlib.figure import Figure
 from PIL import Image
 from torch import Tensor
 
@@ -70,7 +67,7 @@ class ADVANCE(NonGeoDataset):
     filenames = ('ADVANCE_vision.zip', 'ADVANCE_sound.zip')
     md5s = ('a9e8748219ef5864d3b5a8979a67b471', 'a2d12f2d2a64f5c3d3a9d8c09aaf1c31')
     directories = ('vision', 'sound')
-    classes: tuple[str, ...] = (
+    classes = (
         'airport',
         'beach',
         'bridge',
@@ -91,7 +88,7 @@ class ADVANCE(NonGeoDataset):
         root: Path = 'data',
         transforms: Callable[[Sample], Sample] | None = None,
         download: bool = False,
-        checksum: bool = False,
+        checksum: bool = True,
     ) -> None:
         """Initialize a new ADVANCE dataset instance.
 
@@ -164,7 +161,7 @@ class ADVANCE(NonGeoDataset):
         wavs = sorted(glob.glob(os.path.join(root, 'sound', '**', '*.wav')))
         labels = [image.split(os.sep)[-2] for image in images]
         files = [
-            dict(image=image, audio=wav, cls=label)
+            {'image': image, 'audio': wav, 'cls': label}
             for image, wav, label in zip(images, wavs, labels)
         ]
         return files
@@ -180,7 +177,7 @@ class ADVANCE(NonGeoDataset):
         """
         with Image.open(path) as img:
             array: np.typing.NDArray[np.int_] = np.array(img.convert('RGB'))
-            tensor = torch.from_numpy(array)
+            tensor = torch.from_numpy(array).float()
             # Convert from HxWxC to CxHxW
             tensor = tensor.permute((2, 0, 1))
             return tensor
@@ -222,40 +219,3 @@ class ADVANCE(NonGeoDataset):
             download_and_extract_archive(
                 url, self.root, filename=filename, md5=md5 if self.checksum else None
             )
-
-    def plot(
-        self, sample: Sample, show_titles: bool = True, suptitle: str | None = None
-    ) -> Figure:
-        """Plot a sample from the dataset.
-
-        Args:
-            sample: a sample returned by :meth:`__getitem__`
-            show_titles: flag indicating whether to show titles above each panel
-            suptitle: optional string to use as a suptitle
-
-        Returns:
-            a matplotlib Figure with the rendered sample
-
-        .. versionadded:: 0.2
-        """
-        image = np.rollaxis(sample['image'].numpy(), 0, 3)
-        label = cast(int, sample['label'].item())
-        label_class = self.classes[label]
-
-        showing_predictions = 'prediction' in sample
-        if showing_predictions:
-            prediction = cast(int, sample['prediction'].item())
-            prediction_class = self.classes[prediction]
-
-        fig, ax = plt.subplots(figsize=(4, 4))
-        ax.imshow(image)
-        ax.axis('off')
-        if show_titles:
-            title = f'Label: {label_class}'
-            if showing_predictions:
-                title += f'\nPrediction: {prediction_class}'
-            ax.set_title(title)
-
-        if suptitle is not None:
-            plt.suptitle(suptitle)
-        return fig

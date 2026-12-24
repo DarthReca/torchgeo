@@ -29,6 +29,12 @@ From there, you can make any changes you want. Once you are satisfied with your 
    $ git commit -m "descriptive commit message"
    $ git push
 
+For developers using `uv <https://docs.astral.sh/uv/>`_, you can sync the project dependencies with:
+
+.. code-block:: console
+
+   $ uv sync
+
 
 For changes to Python code, you'll need to ensure that your code is :ref:`well-tested <tests>` and all :ref:`linters <linters>` pass. When you're ready, you can `open a pull request on GitHub <https://github.com/torchgeo/torchgeo/compare>`_. All pull requests should be made against the ``main`` branch. If it's a bug fix, we will backport it to a release branch for you.
 
@@ -42,6 +48,10 @@ TorchGeo is licensed under the MIT License. If your pull request adds any new fi
    # Copyright (c) TorchGeo Contributors. All rights reserved.
    # Licensed under the MIT License.
 
+AI Policy
+---------
+
+The TorchGeo project only allows the use of LLMs for code review. See the `AI policy <https://github.com/torchgeo/torchgeo/blob/main/.github/AI-POLICY.md>`__ for details.
 
 .. _tests:
 
@@ -172,6 +182,54 @@ A major component of TorchGeo is the large collection of :mod:`torchgeo.datasets
 
 A good way to get started is by looking at some of the existing implementations that are most closely related to the dataset that you are implementing (e.g., if you are implementing a semantic segmentation dataset, looking at the LandCover.ai dataset implementation would be a good starting point).
 
+Models
+------
+
+Pull requests may involve adding new model architectures, new pre-trained model weights, or both.
+
+Model Architectures
+^^^^^^^^^^^^^^^^^^^
+
+The following checklist lists all files that need to be modified to add a new model *architecture*:
+
+* ``torchgeo/models/foo.py``: the actual model code
+* ``torchgeo/models/__init__.py``: the import alias
+* ``torchgeo/models/api.py``: the model loading code
+* ``tests/models/test_foo.py``: the model tests
+* ``tests/models/test_api.py``: the model loading tests
+* ``hubconf.py``: for ``torch.hub`` support
+* ``docs/api/models/foo.rst``: the model documentation
+* ``docs/api/models.rst``: the model table of contents
+
+Model Weights
+^^^^^^^^^^^^^
+
+The following checklist lists all files that need to be modified to add new model *weights*:
+
+* ``torchgeo/models/foo.py``: the actual weight code
+* ``torchgeo/models/__init__.py``: the import alias
+* ``tests/models/test_foo.py``: the weight tests
+* ``docs/api/weights/bar.csv``: the weight documentation
+* ``docs/api/models.rst``: if bar.csv is a new sensor
+
+
+.. _contributing-ssl:
+
+Self-Supervised Learning Tasks
+------------------------------
+
+When adding an SSL task, include:
+
+#. ``torchgeo/tasks/foo.py``, subclassing :class:`~torchgeo.tasks.BaseTask`.
+#. An entry in ``torchgeo/tasks/__init__.py``.
+#. Tests in ``tests/tasks/test_foo.py``.
+#. An API documentation entry in ``docs/api/tasks.rst``.
+
+Evaluate the task using the :doc:`SSL benchmark <ssl_benchmark>` settings and the :doc:`evaluation tutorial </tutorials/ssl_knn_eval>`, trying at least three or four learning rates on the EuroSAT validation split. The current MoCo v3 and SimCLR defaults are scaled for a batch size of 4096: ``lr=9.6`` is ``0.6 x 4096 / 256`` for MoCo v3, and ``lr=4.8`` is ``0.3 x 4096 / 256`` for SimCLR.
+
+Select the learning rate using validation accuracy, then evaluate the selected model once on the test split. Include the configuration, kNN accuracy, and checks for collapse in the pull request so reviewers can compare the result with the baselines. If accuracy is below the image-statistics baseline, investigate the training and evaluation setup before drawing conclusions about the task.
+
+
 I/O Benchmarking
 ----------------
 
@@ -179,19 +237,18 @@ For PRs that may affect GeoDataset sampling speed, you can test the performance 
 
 .. code-block:: console
 
-   $ python -m torchgeo fit --config tests/conf/io_raw.yaml
-   $ python -m torchgeo fit --config tests/conf/io_preprocessed.yaml
+   $ python -m torchgeo fit --config tests/conf/io/io_raw.yaml
+   $ python -m torchgeo fit --config tests/conf/io/io_preprocessed.yaml
 
-This code will download a small (1 GB) dataset consisting of a single Landsat 9 scene and CDL file. It will then profile the speed at which various samplers work for both raw data (original downloaded files) and preprocessed data (same CRS, res, TAP, COG). The important output to look out for is the total time taken by ``train_dataloader_next`` (RandomGeoSampler) and ``val_next`` (GridGeoSampler). With this, you can create a table on your PR like:
+This code will download a small (1 GB) dataset consisting of a single Landsat 9 scene and CDL file. It will then profile the speed at which various samplers work for both raw data (original downloaded files) and preprocessed data (same CRS, res, TAP, COG). Each run will output a table like below. You can add these two tables to your PR to describe I/O performance before and after your change.
 
-======  ============  ==========  =====================  ===================
- state  raw (random)  raw (grid)  preprocessed (random)  preprocessed (grid)
-======  ============  ==========  =====================  ===================
-before        17.223      10.974                 15.685               4.6075
- after        17.360      11.032                  9.613               4.6673
-======  ============  ==========  =====================  ===================
+=========== ===================== =========  =========  ==================
+ Split       Strategy              Samples    Time (s)   Rate (samples/s)
+=========== ===================== =========  =========  ==================
+Train        RandomPatchSampler        928    8.35074           111.12790
+Validation   GriddedPatchSampler       992    4.97084           199.56398
+=========== ===================== =========  =========  ==================
 
-In this example, we see a 60% speed-up for RandomGeoSampler on preprocessed data. All other numbers are more or less the same across multiple runs.
 
 Related Libraries
 -----------------
@@ -199,8 +256,8 @@ Related Libraries
 TorchGeo maintains a list of :ref:`related-libraries`. New GeoML libraries can be added to this list using the following scripts in ``docs/user/metrics``:
 
 1. Add the library, GitHub repository, Codecov, PyPI/CRAN, and Conda information to ``common.py``.
-2. (Optional) Run ``python3 update_timeline.py --api-key GITHUB_TOKEN`` to determine the first and last commit.
-3. (Optional) Sort all dictionaries in ``common.py`` in order of first commit.
+2. Run ``python3 update_timeline.py --api-key GITHUB_TOKEN`` to determine the first and last commit.
+3. Sort all dictionaries in ``common.py`` in order of first commit and remove inactive projects from ``index``.
 4. Run ``python3 update_github.py --api-key GITHUB_TOKEN`` to update ``github.csv``.
 5. Sort ``index`` in ``common.py`` and ``features.csv`` in the same order as ``github.csv``.
 6. Run ``python3 update_downloads.py --api-key PEPY_TOKEN`` to update ``downloads.csv``.

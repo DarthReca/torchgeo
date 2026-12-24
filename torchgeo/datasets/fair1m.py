@@ -9,10 +9,10 @@ from collections.abc import Callable
 from typing import Any, ClassVar, Literal, cast
 from xml.etree.ElementTree import Element, parse
 
-import matplotlib.patches as patches
 import matplotlib.pyplot as plt
 import numpy as np
 import torch
+from matplotlib import patches
 from matplotlib.figure import Figure
 from PIL import Image
 from torch import Tensor
@@ -50,7 +50,7 @@ def parse_pascal_voc(path: Path) -> dict[str, Any]:
         label = name.text
         labels.append(label)
         points.append(tup_points)
-    return dict(filename=filename, points=points, labels=labels)
+    return {'filename': filename, 'points': points, 'labels': labels}
 
 
 class FAIR1M(NonGeoDataset):
@@ -119,7 +119,7 @@ class FAIR1M(NonGeoDataset):
     .. versionadded:: 0.2
     """
 
-    classes: ClassVar[dict[str, dict[str, Any]]] = {
+    class_dict: ClassVar[dict[str, dict[str, Any]]] = {
         'Passenger Ship': {'id': 0, 'category': 'Ship'},
         'Motorboat': {'id': 1, 'category': 'Ship'},
         'Fishing Boat': {'id': 2, 'category': 'Ship'},
@@ -234,7 +234,7 @@ class FAIR1M(NonGeoDataset):
         split: Literal['train', 'val', 'test'] = 'train',
         transforms: Callable[[Sample], Sample] | None = None,
         download: bool = False,
-        checksum: bool = False,
+        checksum: bool = True,
     ) -> None:
         """Initialize a new FAIR1M dataset instance.
 
@@ -326,7 +326,7 @@ class FAIR1M(NonGeoDataset):
         Returns:
             the target bounding boxes and labels
         """
-        labels_list = [self.classes[label]['id'] for label in labels]
+        labels_list = [self.class_dict[label]['id'] for label in labels]
         boxes = torch.tensor(points).to(torch.float)
         labels_tensor = torch.tensor(labels_list)
         return boxes, labels_tensor
